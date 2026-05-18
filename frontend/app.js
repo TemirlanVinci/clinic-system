@@ -83,6 +83,9 @@ async function init() {
     }
 }
 
+// ==========================================
+// --- 4. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ ---
+// ==========================================
 function logout() {
     state.token = null;
     state.userRole = null;
@@ -100,9 +103,6 @@ document.getElementById('go-to-login').addEventListener('click', (e) => {
     switchView('view-auth');
 });
 
-// ==========================================
-// --- 4. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ ---
-// ==========================================
 document.getElementById('auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const login = document.getElementById('auth-login').value;
@@ -163,17 +163,18 @@ window.updateStatus = async function(appointmentId, newStatus) {
     try {
         const response = await apiFetch(`/appointments/${appointmentId}/status`, {
             method: 'PATCH',
-            body: JSON.stringify({ status: newStatus }) // Отправляем точное строковое значение
+            body: JSON.stringify({ status: newStatus })
         });
         
         showToast('Статус успешно изменен', 'success');
         
-        // Моментально перерисовываем интерфейс
+        // Моментально перерисовываем интерфейс для роли, под которой сидим
         if (state.userRole === 'admin') loadAdminData();
         if (state.userRole === 'doctor') loadDoctorData();
+        if (state.userRole === 'patient') loadPatientData();
     } catch (error) {
         console.error('[ClinicOS] Критическая ошибка выполнения PATCH:', error);
-        showToast(error.message, 'error'); // Выведет точную причину из базы в Toast
+        showToast(error.message, 'error');
     }
 }
 
@@ -191,7 +192,6 @@ async function loadAdminData() {
                 const patient = apt.patient_name || 'Не указан';
                 const doctor = apt.doctor_name || 'Не указан';
                 
-                // Принудительно переводим в нижний регистр для безопасного сравнения
                 const currentStatus = apt.status ? apt.status.toLowerCase() : '';
                 
                 let actionsHtml = '';
@@ -304,8 +304,15 @@ async function loadPatientData() {
         const myAppointments = await apiFetch('/appointments'); 
         const today = new Date().toISOString().split('T')[0];
         
-        const upcoming = myAppointments.filter(apt => apt.appointment_date >= today);
-        const history = myAppointments.filter(apt => apt.appointment_date < today);
+        // Предстоящие: только активные (booked) записи, назначенные на сегодня или будущее
+        const upcoming = myAppointments.filter(apt => apt.status === 'booked' && apt.appointment_date >= today);
+        
+        // В историю идет всё завершенное, отмененное или то, что просрочено по дате
+        const history = myAppointments.filter(apt => 
+            apt.status === 'completed' || 
+            apt.status === 'cancelled' || 
+            apt.appointment_date < today
+        );
 
         const myApptList = document.getElementById('my-appointments-list');
         const historyList = document.getElementById('history-appointments-list');
@@ -409,7 +416,6 @@ async function loadDoctorData() {
                 const patientName = apt.patient_name || 'Неизвестный пациент';
                 const patientPhone = apt.patient_phone || 'Телефон не указан';
                 
-                // Принудительно переводим в нижний регистр
                 const currentStatus = apt.status ? apt.status.toLowerCase() : '';
                 
                 let actionsHtml = '';

@@ -34,7 +34,7 @@ async fn main() {
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::OPTIONS]) // <- Добавили Method::PATCH
         .allow_headers(Any);
 
     // 1. ЗАЩИЩЕННАЯ ЗОНА (Здесь работает охранник)
