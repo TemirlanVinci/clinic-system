@@ -1,0 +1,39 @@
+[package]
+name = "booking_backend"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Асинхронный рантайм (Rust не имеет встроенной асинхронности)
+tokio = { version = "1.37", features = ["full"] }
+
+# Быстрый и строгий веб-фреймворк
+axum = "0.7"
+
+# Драйвер для PostgreSQL (с поддержкой наших типов из БД: UUID и времени)
+sqlx = { version = "0.7", features = [
+    "runtime-tokio-rustls",
+    "postgres",
+    "uuid",
+    "chrono",
+] }
+
+# Сериализация (чтобы парсить JSON, который будет присылать фронтенд)
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Инструмент для чтения переменных окружения (наш DATABASE_URL из .env)
+dotenvy = "0.15"
+
+# Библиотеки для генерации сложных ID и работы с датами/временем
+uuid = { version = "1.8", features = ["serde", "v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+
+# Хеширование паролей
+argon2 = "0.5"
+password-hash = "0.5"
+
+# Генерация и проверка JWT токенов
+jsonwebtoken = "9.2"
+tower-http = { version = "0.6.10", features = ["cors"] }
