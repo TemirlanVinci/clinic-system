@@ -49,11 +49,20 @@
 
         <section id="view-patient" class="view hidden">
             <div class="header-flex">
-                <h2>Мои записи</h2>
+                <h2>Предстоящие записи</h2>
             </div>
             <div id="my-appointments-list" class="grid-list">Загрузка...</div>
             
+            <div class="header-flex mt-8">
+                <h2>История посещений</h2>
+            </div>
+            <div id="history-appointments-list" class="grid-list">Загрузка...</div>
+            
             <h2 class="mt-8">Доступные врачи</h2>
+            <div style="position: relative; margin-bottom: 1.5rem;">
+                <i class="ri-search-line" style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-muted);"></i>
+                <input type="text" id="doctor-search" placeholder="Поиск по ФИО или специальности..." style="width: 100%; padding-left: 2.5rem; box-sizing: border-box;">
+            </div>
             <div id="doctors-list" class="grid-list">Загрузка...</div>
         </section>
 
@@ -96,10 +105,10 @@
                             <tr>
                                 <th>Дата</th>
                                 <th>Время</th>
-                                <th>ID Пациента</th>
-                                <th>ID Врача</th>
+                                <th>Пациент</th>
+                                <th>Врач</th>
                                 <th>Статус</th>
-                            </tr>
+                                <th>Действия</th> </tr>
                         </thead>
                         <tbody id="admin-appointments-body">
                             </tbody>

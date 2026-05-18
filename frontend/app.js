@@ -91,7 +91,6 @@ function logout() {
 }
 document.getElementById('logout-btn').addEventListener('click', logout);
 
-// Переключение Вход/Регистрация
 document.getElementById('go-to-register').addEventListener('click', (e) => {
     e.preventDefault();
     switchView('view-register');
@@ -156,24 +155,64 @@ document.getElementById('register-form').addEventListener('submit', async (e) =>
 });
 
 // ==========================================
-// --- 5. ФУНКЦИОНАЛ АДМИНА ---
+// --- 5. ФУНКЦИОНАЛ УПРАВЛЕНИЯ СТАТУСАМИ ---
+// ==========================================
+window.updateStatus = async function(appointmentId, newStatus) {
+    console.log(`[ClinicOS] Запрос на изменение статуса для ${appointmentId} -> "${newStatus}"`);
+    
+    try {
+        const response = await apiFetch(`/appointments/${appointmentId}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: newStatus }) // Отправляем точное строковое значение
+        });
+        
+        showToast('Статус успешно изменен', 'success');
+        
+        // Моментально перерисовываем интерфейс
+        if (state.userRole === 'admin') loadAdminData();
+        if (state.userRole === 'doctor') loadDoctorData();
+    } catch (error) {
+        console.error('[ClinicOS] Критическая ошибка выполнения PATCH:', error);
+        showToast(error.message, 'error'); // Выведет точную причину из базы в Toast
+    }
+}
+
+// ==========================================
+// --- 6. ФУНКЦИОНАЛ АДМИНА ---
 // ==========================================
 async function loadAdminData() {
     try {
         const appointments = await apiFetch('/appointments/all');
         const tbody = document.getElementById('admin-appointments-body');
         if (appointments.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 2rem;">Нет записей</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 2rem;">Нет записей</td></tr>';
         } else {
-            tbody.innerHTML = appointments.map(apt => `
-                <tr>
-                    <td>${apt.appointment_date}</td>
-                    <td>${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</td>
-                    <td style="font-size: 0.8rem; color: #6b7280;">${apt.patient_id}</td>
-                    <td style="font-size: 0.8rem; color: #6b7280;">${apt.doctor_id}</td>
-                    <td class="status-${apt.status}">${apt.status.toUpperCase()}</td>
-                </tr>
-            `).join('');
+            tbody.innerHTML = appointments.map(apt => {
+                const patient = apt.patient_name || 'Не указан';
+                const doctor = apt.doctor_name || 'Не указан';
+                
+                // Принудительно переводим в нижний регистр для безопасного сравнения
+                const currentStatus = apt.status ? apt.status.toLowerCase() : '';
+                
+                let actionsHtml = '';
+                if (currentStatus === 'booked') {
+                    actionsHtml = `
+                        <button class="btn-outline" style="padding: 0.2rem 0.5rem; font-size: 0.8rem; border-color: #ef4444; color: #ef4444;" onclick="updateStatus('${apt.id}', 'cancelled')">Отменить</button>
+                        <button class="btn-primary" style="padding: 0.2rem 0.5rem; font-size: 0.8rem; background: #10b981;" onclick="updateStatus('${apt.id}', 'completed')">Завершить</button>
+                    `;
+                }
+
+                return `
+                    <tr>
+                        <td>${apt.appointment_date}</td>
+                        <td>${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</td>
+                        <td><strong>${patient}</strong></td>
+                        <td>${doctor}</td>
+                        <td><span class="badge status-${currentStatus}">${currentStatus.toUpperCase()}</span></td>
+                        <td><div class="flex-gap">${actionsHtml}</div></td>
+                    </tr>
+                `;
+            }).join('');
         }
 
         const doctors = await apiFetch('/doctors');
@@ -251,7 +290,7 @@ document.getElementById('form-create-schedule').addEventListener('submit', async
 });
 
 // ==========================================
-// --- 6. ФУНКЦИОНАЛ ПАЦИЕНТА ---
+// --- 7. ФУНКЦИОНАЛ ПАЦИЕНТА ---
 // ==========================================
 async function loadPatientData() {
     try {
@@ -263,42 +302,60 @@ async function loadPatientData() {
         });
 
         const myAppointments = await apiFetch('/appointments'); 
-        const myApptList = document.getElementById('my-appointments-list');
+        const today = new Date().toISOString().split('T')[0];
         
-        if (myAppointments.length === 0) {
+        const upcoming = myAppointments.filter(apt => apt.appointment_date >= today);
+        const history = myAppointments.filter(apt => apt.appointment_date < today);
+
+        const myApptList = document.getElementById('my-appointments-list');
+        const historyList = document.getElementById('history-appointments-list');
+
+        const generateCard = (apt, isHistory = false) => {
+            const docInfo = doctorsMap[apt.doctor_id] || { name: 'Специалист клиники', specialty: 'Врач' };
+            const opacityStyle = isHistory ? 'opacity: 0.6; filter: grayscale(1);' : '';
+            return `
+                <div class="card" style="border-left: 4px solid var(--primary); margin-bottom: 1rem; ${opacityStyle}">
+                    <div class="header-flex" style="margin-bottom: 0.5rem;">
+                        <span class="badge status-${apt.status}">${apt.status.toUpperCase()}</span>
+                        <span style="font-size: 0.85rem; color: var(--text-muted);">
+                            <i class="ri-calendar-line"></i> ${apt.appointment_date}
+                        </span>
+                    </div>
+                    <h4 style="margin: 0.5rem 0 0.25rem 0; font-size: 1.1rem; font-weight: 600;">
+                        <i class="ri-user-heart-line" style="color: var(--primary);"></i> ${docInfo.name}
+                    </h4>
+                    <p class="subtitle" style="margin: 0 0 1rem 0; font-size: 0.85rem; color: var(--text-muted);">
+                        ${docInfo.specialty}
+                    </p>
+                    <div style="font-size: 0.9rem; background: #f9fafb; padding: 0.5rem 0.75rem; border-radius: 0.25rem; border: 1px solid var(--border-color);">
+                        <strong><i class="ri-time-line"></i> Время приема:</strong> 
+                        <span style="color: var(--primary); font-weight: 500;">${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</span>
+                    </div>
+                </div>
+            `;
+        };
+        
+        if (upcoming.length === 0) {
             myApptList.innerHTML = '<p style="color: #6b7280; padding: 1rem 0;">У вас пока нет активных записей на прием.</p>';
         } else {
-            myApptList.innerHTML = myAppointments.map(apt => {
-                const docInfo = doctorsMap[apt.doctor_id] || { name: 'Специалист клиники', specialty: 'Врач' };
-                
-                return `
-                    <div class="card" style="border-left: 4px solid var(--primary); margin-bottom: 1rem;">
-                        <div class="header-flex" style="margin-bottom: 0.5rem;">
-                            <span class="badge status-${apt.status}">${apt.status.toUpperCase()}</span>
-                            <span style="font-size: 0.85rem; color: var(--text-muted);">
-                                <i class="ri-calendar-line"></i> ${apt.appointment_date}
-                            </span>
-                        </div>
-                        <h4 style="margin: 0.5rem 0 0.25rem 0; font-size: 1.1rem; font-weight: 600;">
-                            <i class="ri-user-heart-line" style="color: var(--primary);"></i> ${docInfo.name}
-                        </h4>
-                        <p class="subtitle" style="margin: 0 0 1rem 0; font-size: 0.85rem; color: var(--text-muted);">
-                            ${docInfo.specialty}
-                        </p>
-                        <div style="font-size: 0.9rem; background: #f9fafb; padding: 0.5rem 0.75rem; border-radius: 0.25rem; border: 1px solid var(--border-color);">
-                            <strong><i class="ri-time-line"></i> Время приема:</strong> 
-                            <span style="color: var(--primary); font-weight: 500;">${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</span>
-                        </div>
-                    </div>
-                `;
-            }).join('');
+            myApptList.innerHTML = upcoming.map(apt => generateCard(apt)).join('');
+        }
+
+        if (historyList) {
+            if (history.length === 0) {
+                historyList.innerHTML = '<p style="color: #6b7280; padding: 1rem 0;">История посещений пуста.</p>';
+            } else {
+                historyList.innerHTML = history.map(apt => generateCard(apt, true)).join('');
+            }
         }
 
         const doctorsList = document.getElementById('doctors-list');
-        if (doctors.length === 0) {
-            doctorsList.innerHTML = '<p>В данный момент в клинике нет доступных специалистов.</p>';
-        } else {
-            doctorsList.innerHTML = doctors.map(doc => `
+        const renderDoctors = (docsToRender) => {
+            if (docsToRender.length === 0) {
+                doctorsList.innerHTML = '<p style="color: #6b7280; padding: 1rem 0;">Врачи не найдены.</p>';
+                return;
+            }
+            doctorsList.innerHTML = docsToRender.map(doc => `
                 <div class="card" style="display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
                         <h3 style="margin: 0 0 0.5rem 0; font-size: 1.15rem;"><i class="ri-user-md-line"></i> ${doc.full_name}</h3>
@@ -309,14 +366,29 @@ async function loadPatientData() {
                     </button>
                 </div>
             `).join('');
+        };
+
+        renderDoctors(doctors);
+
+        const searchInput = document.getElementById('doctor-search');
+        if (searchInput) {
+            searchInput.oninput = (e) => {
+                const query = e.target.value.toLowerCase();
+                const filtered = doctors.filter(d => 
+                    d.full_name.toLowerCase().includes(query) || 
+                    d.specialty.toLowerCase().includes(query)
+                );
+                renderDoctors(filtered);
+            };
         }
+
     } catch (error) {
         showToast('Ошибка обновления панели данных', 'error');
     }
 }
 
 // ==========================================
-// --- 7. ФУНКЦИОНАЛ ВРАЧА ---
+// --- 8. ФУНКЦИОНАЛ ВРАЧА (ФИО, ТЕЛЕФОН И СТАТУСЫ) ---
 // ==========================================
 async function loadDoctorData() {
     try {
@@ -333,23 +405,44 @@ async function loadDoctorData() {
         if (appointments.length === 0) {
             list.innerHTML = '<p style="color: var(--text-muted); padding: 1rem 0;">На сегодня записей нет. Вы можете отдыхать.</p>';
         } else {
-            list.innerHTML = appointments.map(apt => `
-                <div class="card" style="border-left: 4px solid #10b981; margin-bottom: 1rem;">
-                    <div class="header-flex" style="margin-bottom: 0.5rem;">
-                        <span class="badge status-${apt.status}">${apt.status.toUpperCase()}</span>
-                        <span style="font-size: 0.85rem; color: var(--text-muted);">
-                            <i class="ri-calendar-line"></i> ${apt.appointment_date}
-                        </span>
+            list.innerHTML = appointments.map(apt => {
+                const patientName = apt.patient_name || 'Неизвестный пациент';
+                const patientPhone = apt.patient_phone || 'Телефон не указан';
+                
+                // Принудительно переводим в нижний регистр
+                const currentStatus = apt.status ? apt.status.toLowerCase() : '';
+                
+                let actionsHtml = '';
+                if (currentStatus === 'booked') {
+                    actionsHtml = `
+                        <div class="flex-gap" style="margin-top: 1rem;">
+                            <button class="btn-outline" style="flex: 1; padding: 0.5rem; font-size: 0.9rem; border-color: #ef4444; color: #ef4444;" onclick="updateStatus('${apt.id}', 'cancelled')">Отменить прием</button>
+                            <button class="btn-primary" style="flex: 1; padding: 0.5rem; font-size: 0.9rem; background: #10b981;" onclick="updateStatus('${apt.id}', 'completed')">Прием завершен</button>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="card" style="border-left: 4px solid var(--primary); margin-bottom: 1rem;">
+                        <div class="header-flex" style="margin-bottom: 0.5rem;">
+                            <span class="badge status-${currentStatus}">${currentStatus.toUpperCase()}</span>
+                            <span style="font-size: 0.85rem; color: var(--text-muted);">
+                                <i class="ri-calendar-line"></i> ${apt.appointment_date}
+                            </span>
+                        </div>
+                        <h4 style="margin: 0.5rem 0 0.25rem 0; font-size: 1.2rem; font-weight: 600;">
+                            <i class="ri-user-line" style="color: var(--primary);"></i> ${patientName}
+                        </h4>
+                        <p style="margin: 0 0 1rem 0; font-size: 0.9rem; color: var(--text-muted);">
+                            <i class="ri-phone-line"></i> ${patientPhone}
+                        </p>
+                        <div style="font-size: 0.9rem; background: #f9fafb; padding: 0.5rem 0.75rem; border-radius: 0.25rem; border: 1px solid var(--border-color);">
+                            <strong><i class="ri-time-line"></i> Время:</strong> ${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}
+                        </div>
+                        ${actionsHtml}
                     </div>
-                    <h4 style="margin: 0.5rem 0 0.5rem 0; font-size: 1.2rem; font-weight: 600;">
-                        <i class="ri-time-line" style="color: #10b981;"></i> ${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}
-                    </h4>
-                    <div style="font-size: 0.85rem; background: #f9fafb; padding: 0.5rem; border-radius: 0.25rem; border: 1px solid var(--border-color); font-family: monospace;">
-                        <strong>ID Пациента:</strong> <br>
-                        <span style="color: var(--text-muted);">${apt.patient_id}</span>
-                    </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
     } catch (error) {
         showToast('Ошибка загрузки панели врача', 'error');
@@ -357,7 +450,7 @@ async function loadDoctorData() {
 }
 
 // ==========================================
-// --- 8. ЗАПИСЬ НА ПРИЕМ (СЕТКА СЛОТОВ) ---
+// --- 9. ЗАПИСЬ НА ПРИЕМ (СЕТКА СЛОТОВ) ---
 // ==========================================
 const modal = document.getElementById('booking-modal');
 if(modal) {
@@ -449,5 +542,4 @@ window.bookAppointment = async function(doctorId, date, timeStr) {
     }
 }
 
-// Запуск приложения
 init();
