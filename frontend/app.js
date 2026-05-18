@@ -1,0 +1,453 @@
+const API_URL = 'http://localhost:8080/api';
+
+const state = {
+    token: localStorage.getItem('clinic_token') || null,
+    userRole: null,
+    userId: null
+};
+
+// ==========================================
+// --- 1. УМНЫЙ API КЛИЕНТ И РОУТЕР ---
+// ==========================================
+async function apiFetch(endpoint, options = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+
+    const response = await fetch(`${API_URL}${endpoint}`, { ...options, headers });
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        if (response.status === 401) logout();
+        throw new Error(data.error || 'Ошибка запроса');
+    }
+    return data;
+}
+
+function switchView(viewId) {
+    document.querySelectorAll('.view').forEach(el => el.classList.add('hidden'));
+    document.getElementById(viewId).classList.remove('hidden');
+    
+    const nav = document.getElementById('main-nav');
+    if (viewId === 'view-auth' || viewId === 'view-register') {
+        nav.classList.add('hidden');
+    } else {
+        nav.classList.remove('hidden');
+    }
+}
+
+// ==========================================
+// --- 2. УВЕДОМЛЕНИЯ (TOASTS) ---
+// ==========================================
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container');
+    if (!container) return; 
+    
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    
+    container.appendChild(toast);
+    
+    setTimeout(() => {
+        toast.remove();
+    }, 3000);
+}
+
+// ==========================================
+// --- 3. ИНИЦИАЛИЗАЦИЯ (ВХОД И РОУТИНГ) ---
+// ==========================================
+async function init() {
+    if (state.token) {
+        try {
+            const userData = await apiFetch('/me');
+            state.userRole = userData.role;
+            state.userId = userData.user_id;
+            
+            document.getElementById('nav-links').innerHTML = `<span class="badge">Роль: ${state.userRole.toUpperCase()}</span>`;
+            
+            if (state.userRole === 'admin') {
+                switchView('view-admin');
+                loadAdminData();
+            } else if (state.userRole === 'doctor') {
+                switchView('view-doctor');
+                loadDoctorData();
+            } else {
+                switchView('view-patient');
+                loadPatientData(); 
+            }
+        } catch (e) {
+            logout();
+        }
+    } else {
+        switchView('view-auth');
+    }
+}
+
+function logout() {
+    state.token = null;
+    state.userRole = null;
+    localStorage.removeItem('clinic_token');
+    switchView('view-auth');
+}
+document.getElementById('logout-btn').addEventListener('click', logout);
+
+// Переключение Вход/Регистрация
+document.getElementById('go-to-register').addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('view-register');
+});
+document.getElementById('go-to-login').addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('view-auth');
+});
+
+// ==========================================
+// --- 4. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ ---
+// ==========================================
+document.getElementById('auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const login = document.getElementById('auth-login').value;
+    const password = document.getElementById('auth-pass').value;
+    const errorDiv = document.getElementById('auth-error');
+    errorDiv.textContent = 'Загрузка...';
+    
+    try {
+        const response = await apiFetch('/auth/login', {
+            method: 'POST', body: JSON.stringify({ login, password })
+        });
+        localStorage.setItem('clinic_token', response.token);
+        state.token = response.token;
+        errorDiv.textContent = '';
+        init();
+    } catch (error) {
+        errorDiv.textContent = error.message;
+    }
+});
+
+document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const login = document.getElementById('reg-login').value;
+    const password = document.getElementById('reg-pass').value;
+    const fullName = document.getElementById('reg-name').value;
+    const phone = document.getElementById('reg-phone').value;
+    const errorDiv = document.getElementById('reg-error');
+    
+    errorDiv.textContent = 'Создание аккаунта...';
+    
+    try {
+        await apiFetch('/auth/register', {
+            method: 'POST', body: JSON.stringify({ login, password, role: 'patient' })
+        });
+        const loginResponse = await apiFetch('/auth/login', {
+            method: 'POST', body: JSON.stringify({ login, password })
+        });
+        localStorage.setItem('clinic_token', loginResponse.token);
+        state.token = loginResponse.token;
+        
+        await apiFetch('/patients', {
+            method: 'POST', body: JSON.stringify({ full_name: fullName, phone: phone })
+        });
+
+        errorDiv.textContent = '';
+        init();
+    } catch (error) {
+        errorDiv.textContent = 'Ошибка: ' + error.message;
+    }
+});
+
+// ==========================================
+// --- 5. ФУНКЦИОНАЛ АДМИНА ---
+// ==========================================
+async function loadAdminData() {
+    try {
+        const appointments = await apiFetch('/appointments/all');
+        const tbody = document.getElementById('admin-appointments-body');
+        if (appointments.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 2rem;">Нет записей</td></tr>';
+        } else {
+            tbody.innerHTML = appointments.map(apt => `
+                <tr>
+                    <td>${apt.appointment_date}</td>
+                    <td>${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</td>
+                    <td style="font-size: 0.8rem; color: #6b7280;">${apt.patient_id}</td>
+                    <td style="font-size: 0.8rem; color: #6b7280;">${apt.doctor_id}</td>
+                    <td class="status-${apt.status}">${apt.status.toUpperCase()}</td>
+                </tr>
+            `).join('');
+        }
+
+        const doctors = await apiFetch('/doctors');
+        const select = document.getElementById('sched-doctor');
+        if (doctors.length === 0) {
+            select.innerHTML = '<option value="">Нет доступных врачей</option>';
+        } else {
+            select.innerHTML = '<option value="">Выберите врача...</option>' + 
+                doctors.map(d => `<option value="${d.id}">${d.full_name} (${d.specialty})</option>`).join('');
+        }
+    } catch (e) {
+        showToast("Ошибка загрузки данных админа", "error");
+    }
+}
+
+document.getElementById('form-create-doctor').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.textContent = 'Создание...';
+    
+    try {
+        const regResponse = await apiFetch('/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+                login: document.getElementById('doc-login').value,
+                password: document.getElementById('doc-pass').value,
+                role: 'doctor'
+            })
+        });
+        
+        await apiFetch('/doctors', {
+            method: 'POST',
+            body: JSON.stringify({
+                user_id: regResponse.user_id,
+                full_name: document.getElementById('doc-name').value,
+                specialty: document.getElementById('doc-spec').value
+            })
+        });
+        
+        showToast('Профиль врача успешно создан!', 'success');
+        e.target.reset();
+        loadAdminData(); 
+    } catch (error) {
+        showToast(error.message, 'error');
+    } finally {
+        btn.textContent = 'Создать профиль';
+    }
+});
+
+document.getElementById('form-create-schedule').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.textContent = 'Сохранение...';
+    
+    try {
+        const startTime = document.getElementById('sched-start').value + ':00';
+        const endTime = document.getElementById('sched-end').value + ':00';
+        
+        const payload = {
+            doctor_id: document.getElementById('sched-doctor').value,
+            work_date: document.getElementById('sched-date').value,
+            start_time: startTime,
+            end_time: endTime
+        };
+        
+        await apiFetch('/schedules', { method: 'POST', body: JSON.stringify(payload) });
+        
+        showToast('Смена успешно открыта!', 'success'); 
+        e.target.reset();
+    } catch (error) {
+        showToast(error.message, 'error'); 
+    } finally {
+        btn.textContent = 'Сохранить график';
+    }
+});
+
+// ==========================================
+// --- 6. ФУНКЦИОНАЛ ПАЦИЕНТА ---
+// ==========================================
+async function loadPatientData() {
+    try {
+        const doctors = await apiFetch('/doctors');
+        
+        const doctorsMap = {};
+        doctors.forEach(doc => {
+            doctorsMap[doc.id] = { name: doc.full_name, specialty: doc.specialty };
+        });
+
+        const myAppointments = await apiFetch('/appointments'); 
+        const myApptList = document.getElementById('my-appointments-list');
+        
+        if (myAppointments.length === 0) {
+            myApptList.innerHTML = '<p style="color: #6b7280; padding: 1rem 0;">У вас пока нет активных записей на прием.</p>';
+        } else {
+            myApptList.innerHTML = myAppointments.map(apt => {
+                const docInfo = doctorsMap[apt.doctor_id] || { name: 'Специалист клиники', specialty: 'Врач' };
+                
+                return `
+                    <div class="card" style="border-left: 4px solid var(--primary); margin-bottom: 1rem;">
+                        <div class="header-flex" style="margin-bottom: 0.5rem;">
+                            <span class="badge status-${apt.status}">${apt.status.toUpperCase()}</span>
+                            <span style="font-size: 0.85rem; color: var(--text-muted);">
+                                <i class="ri-calendar-line"></i> ${apt.appointment_date}
+                            </span>
+                        </div>
+                        <h4 style="margin: 0.5rem 0 0.25rem 0; font-size: 1.1rem; font-weight: 600;">
+                            <i class="ri-user-heart-line" style="color: var(--primary);"></i> ${docInfo.name}
+                        </h4>
+                        <p class="subtitle" style="margin: 0 0 1rem 0; font-size: 0.85rem; color: var(--text-muted);">
+                            ${docInfo.specialty}
+                        </p>
+                        <div style="font-size: 0.9rem; background: #f9fafb; padding: 0.5rem 0.75rem; border-radius: 0.25rem; border: 1px solid var(--border-color);">
+                            <strong><i class="ri-time-line"></i> Время приема:</strong> 
+                            <span style="color: var(--primary); font-weight: 500;">${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        const doctorsList = document.getElementById('doctors-list');
+        if (doctors.length === 0) {
+            doctorsList.innerHTML = '<p>В данный момент в клинике нет доступных специалистов.</p>';
+        } else {
+            doctorsList.innerHTML = doctors.map(doc => `
+                <div class="card" style="display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <h3 style="margin: 0 0 0.5rem 0; font-size: 1.15rem;"><i class="ri-user-md-line"></i> ${doc.full_name}</h3>
+                        <p class="subtitle" style="margin-bottom: 1.5rem;">${doc.specialty}</p>
+                    </div>
+                    <button class="btn-outline w-full" onclick="openBookingModal('${doc.id}', '${doc.full_name}')">
+                        Выбрать время
+                    </button>
+                </div>
+            `).join('');
+        }
+    } catch (error) {
+        showToast('Ошибка обновления панели данных', 'error');
+    }
+}
+
+// ==========================================
+// --- 7. ФУНКЦИОНАЛ ВРАЧА ---
+// ==========================================
+async function loadDoctorData() {
+    try {
+        const profile = await apiFetch('/doctors/me');
+        const docInfoElement = document.getElementById('doc-profile-info');
+        
+        if (profile && profile.full_name) {
+            docInfoElement.innerHTML = `<i class="ri-stethoscope-line"></i> ${profile.full_name} | ${profile.specialty}`;
+        }
+
+        const appointments = await apiFetch('/appointments/doctor');
+        const list = document.getElementById('doctor-appointments-list');
+
+        if (appointments.length === 0) {
+            list.innerHTML = '<p style="color: var(--text-muted); padding: 1rem 0;">На сегодня записей нет. Вы можете отдыхать.</p>';
+        } else {
+            list.innerHTML = appointments.map(apt => `
+                <div class="card" style="border-left: 4px solid #10b981; margin-bottom: 1rem;">
+                    <div class="header-flex" style="margin-bottom: 0.5rem;">
+                        <span class="badge status-${apt.status}">${apt.status.toUpperCase()}</span>
+                        <span style="font-size: 0.85rem; color: var(--text-muted);">
+                            <i class="ri-calendar-line"></i> ${apt.appointment_date}
+                        </span>
+                    </div>
+                    <h4 style="margin: 0.5rem 0 0.5rem 0; font-size: 1.2rem; font-weight: 600;">
+                        <i class="ri-time-line" style="color: #10b981;"></i> ${apt.start_time.slice(0,5)} - ${apt.end_time.slice(0,5)}
+                    </h4>
+                    <div style="font-size: 0.85rem; background: #f9fafb; padding: 0.5rem; border-radius: 0.25rem; border: 1px solid var(--border-color); font-family: monospace;">
+                        <strong>ID Пациента:</strong> <br>
+                        <span style="color: var(--text-muted);">${apt.patient_id}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+    } catch (error) {
+        showToast('Ошибка загрузки панели врача', 'error');
+    }
+}
+
+// ==========================================
+// --- 8. ЗАПИСЬ НА ПРИЕМ (СЕТКА СЛОТОВ) ---
+// ==========================================
+const modal = document.getElementById('booking-modal');
+if(modal) {
+    document.getElementById('close-modal').addEventListener('click', () => modal.classList.add('hidden'));
+}
+
+function generateTimeSlots(startStr, endStr) {
+    const slots = [];
+    const [startH, startM] = startStr.split(':').map(Number);
+    const [endH, endM] = endStr.split(':').map(Number);
+    
+    let current = new Date(0, 0, 0, startH, startM);
+    const end = new Date(0, 0, 0, endH, endM);
+    
+    while (current < end) {
+        slots.push(current.toTimeString().slice(0, 5));
+        current.setMinutes(current.getMinutes() + 30);
+    }
+    return slots;
+}
+
+window.openBookingModal = async function(doctorId, doctorName) {
+    document.getElementById('modal-doc-name').textContent = `Запись: ${doctorName}`;
+    const scheduleContainer = document.getElementById('modal-schedules');
+    scheduleContainer.innerHTML = '<p>Загрузка расписания...</p>';
+    modal.classList.remove('hidden');
+
+    try {
+        const schedules = await apiFetch(`/schedules/${doctorId}`);
+        
+        if (schedules.length === 0) {
+            scheduleContainer.innerHTML = '<p style="color: var(--text-muted);">У врача пока нет открытых смен.</p>';
+            return;
+        }
+
+        scheduleContainer.innerHTML = schedules.map(sch => {
+            const slots = generateTimeSlots(sch.start_time, sch.end_time);
+            
+            const slotsHtml = slots.map(time => `
+                <button class="slot-btn" onclick="bookAppointment('${doctorId}', '${sch.work_date}', '${time}')">
+                    ${time}
+                </button>
+            `).join('');
+
+            return `
+                <div style="margin-bottom: 2rem;">
+                    <div style="border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">
+                        <strong><i class="ri-calendar-event-line" style="color: var(--primary);"></i> ${sch.work_date}</strong>
+                        <span style="font-size: 0.85rem; color: var(--text-muted); margin-left: 10px;">
+                            Смена: ${sch.start_time.slice(0,5)} - ${sch.end_time.slice(0,5)}
+                        </span>
+                    </div>
+                    <div class="slots-grid">
+                        ${slotsHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch (e) {
+        scheduleContainer.innerHTML = '<p class="error">Ошибка загрузки расписания</p>';
+    }
+}
+
+window.bookAppointment = async function(doctorId, date, timeStr) {
+    const startTime = timeStr + ':00';
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    const endDate = new Date(0, 0, 0, hours, minutes + 30);
+    const endStr = endDate.toTimeString().slice(0, 8);
+
+    try {
+        document.getElementById('modal-schedules').innerHTML = '<p>Бронируем слот...</p>';
+        
+        await apiFetch('/appointments', {
+            method: 'POST',
+            body: JSON.stringify({
+                doctor_id: doctorId,
+                appointment_date: date,
+                start_time: startTime,
+                end_time: endStr
+            })
+        });
+
+        showToast('Вы успешно записаны!', 'success');
+        modal.classList.add('hidden');
+        loadPatientData(); 
+    } catch (error) {
+        showToast(error.message, 'error');
+        modal.classList.add('hidden');
+    }
+}
+
+// Запуск приложения
+init();

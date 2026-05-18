@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clinic OS</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
+</head>
+<body>
+    <nav id="main-nav" class="hidden">
+        <div class="logo"><i class="ri-hospital-line"></i> CLINIC_OS</div>
+        <div class="nav-links" id="nav-links"></div>
+        <button id="logout-btn" class="btn-outline">Выход</button>
+    </nav>
+
+    <main id="app-content">
+        
+        <section id="view-auth" class="view active auth-container">
+            <div class="card auth-card">
+                <h2>С возвращением</h2>
+                <p class="subtitle">Введите данные для входа в систему</p>
+                <form id="auth-form">
+                    <input type="text" id="auth-login" placeholder="Логин" required>
+                    <input type="password" id="auth-pass" placeholder="Пароль" required>
+                    <button type="submit" class="btn-primary w-full">Войти</button>
+                </form>
+                <p class="switch-mode">Новый пациент? <a href="#" id="go-to-register">Зарегистрироваться</a></p>
+                <div id="auth-error" class="error"></div>
+            </div>
+        </section>
+
+        <section id="view-register" class="view hidden auth-container">
+            <div class="card auth-card">
+                <h2>Создать аккаунт</h2>
+                <p class="subtitle">Регистрация нового пациента</p>
+                <form id="register-form">
+                    <input type="text" id="reg-login" placeholder="Придумайте логин" required>
+                    <input type="password" id="reg-pass" placeholder="Придумайте пароль" required>
+                    <div class="divider">Личные данные</div>
+                    <input type="text" id="reg-name" placeholder="ФИО (например, Иванов Иван)" required>
+                    <input type="tel" id="reg-phone" placeholder="Телефон" required>
+                    <button type="submit" class="btn-primary w-full">Зарегистрироваться</button>
+                </form>
+                <p class="switch-mode">Уже есть аккаунт? <a href="#" id="go-to-login">Войти</a></p>
+                <div id="reg-error" class="error"></div>
+            </div>
+        </section>
+
+        <section id="view-patient" class="view hidden">
+            <div class="header-flex">
+                <h2>Мои записи</h2>
+            </div>
+            <div id="my-appointments-list" class="grid-list">Загрузка...</div>
+            
+            <h2 class="mt-8">Доступные врачи</h2>
+            <div id="doctors-list" class="grid-list">Загрузка...</div>
+        </section>
+
+        <section id="view-admin" class="view hidden">
+            <div class="header-flex">
+                <h2>ADMIN DASHBOARD</h2>
+                <span class="badge">Управление клиникой</span>
+            </div>
+            
+            <div class="admin-grid mb-8">
+                <div class="card">
+                    <h3><i class="ri-user-add-line"></i> Нанять врача</h3>
+                    <form id="form-create-doctor">
+                        <input type="text" id="doc-login" placeholder="Логин (например, doc_azamat)" required>
+                        <input type="text" id="doc-pass" placeholder="Пароль для входа" required>
+                        <input type="text" id="doc-name" placeholder="ФИО врача" required>
+                        <input type="text" id="doc-spec" placeholder="Специальность" required>
+                        <button type="submit" class="btn-primary w-full">Создать профиль</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h3><i class="ri-calendar-event-line"></i> Открыть смену</h3>
+                    <form id="form-create-schedule">
+                        <select id="sched-doctor" required><option>Загрузка врачей...</option></select>
+                        <input type="date" id="sched-date" required>
+                        <div class="flex-gap">
+                            <input type="time" id="sched-start" required title="Начало">
+                            <input type="time" id="sched-end" required title="Конец">
+                        </div>
+                        <button type="submit" class="btn-primary w-full">Сохранить график</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Все записи пациентов</h3>
+                <div class="table-container">
+                    <table id="admin-appointments-table">
+                        <thead>
+                            <tr>
+                                <th>Дата</th>
+                                <th>Время</th>
+                                <th>ID Пациента</th>
+                                <th>ID Врача</th>
+                                <th>Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-appointments-body">
+                            </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-doctor" class="view hidden">
+            <div class="header-flex">
+                <h2>Рабочая панель врача</h2>
+                <span id="doc-profile-info" class="badge">Загрузка...</span>
+            </div>
+            <h3 class="mt-8">Расписание пациентов:</h3>
+            <div id="doctor-appointments-list" class="grid-list">Загрузка...</div>
+        </section>
+
+    </main>
+
+    <div id="booking-modal" class="modal hidden">
+        <div class="modal-content card">
+            <div class="header-flex">
+                <h3 id="modal-doc-name">Запись к врачу</h3>
+                <button id="close-modal" class="btn-outline" style="padding: 0.2rem 0.5rem;">✕</button>
+            </div>
+            <div id="modal-schedules" class="mt-8">
+                </div>
+        </div>
+    </div>
+
+    <div id="toast-container"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
